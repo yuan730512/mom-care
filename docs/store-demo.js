@@ -25,11 +25,11 @@ function makeRecords() {
     [d(5), '09:00', '11:30', 'u-mid', 'i1', '看醫生', [], 1, '身心科回診，拿了三個月的藥。', 5, '候診特別久，掛號排隊另計'],
     [d(10), '10:00', '13:00', 'u-big', 'i1', '去公園散步', ['大女兒'], 4, '連假帶媽媽去公園走走。'],
     [d(10), '15:00', '16:00', 'u-small', 'i1', '聊天', [], 1, '回家看媽媽，帶了水果。'],
-    [d(12), '14:00', '15:00', 'u-big', 'i5', '', [], 0, '幫媽媽去銀行辦事。'],
+    [d(12), '14:00', '15:00', 'u-big', 'i1', '去銀行辦事', [], 0, '幫媽媽去銀行辦事。'],
     [d(14), '07:30', '08:30', 'u-mid', 'i1', '吃早餐', [], 1, '上班前陪媽媽吃早餐。'],
     [d(17), '13:00', '15:30', 'u-mid', 'i1', '逛市場', ['太太'], 3, ''],
     [d(17), '21:00', '08:00', 'u-big', 'i2', '', [], 2, '媽媽睡不好，留下來陪一晚。'],
-    [d(19), '02:00', '05:00', 'u-mid', 'i4', '', [], 0, '半夜送急診，凌晨回家。'],
+    [d(19), '08:00', '17:00', 'u-mid', 'i3', '', [], 0, '住院第一天陪床。'],
     [d(t.getDate()), '09:00', '10:00', 'u-big', 'i1', '吃早餐', ['大嫂'], 2, ''],
     [d(t.getDate()), '18:30', '20:30', 'u-mid', 'i1', '吃晚餐', ['太太'], 1, ''],
     [d(2, m - 1), '12:00', '13:30', 'u-big', 'i1', '吃午餐', ['大女兒', '小女兒'], 1, ''],
@@ -51,7 +51,8 @@ function makeRecords() {
     for (let k = 0; k < nPhotos; k++) photos.push({ id: `demo-${i}-${k}` });
     return {
       id: 'r' + i, uid, name: u.name, date, time: start, endTime: endT, minutes, hours: c.hours,
-      itemId, itemName: it.name, kind: c.kind, desc, phrase: it.phrase + (c.kind === 'time' ? desc : ''),
+      itemId, itemName: it.name, kind: c.kind, desc, phrase: it.phrase + (it.bonusType === 'none' ? desc : ''),
+      bonusPoints: c.bonus, bonusN: c.bonusN, bonusEach: c.bonusEach,
       companions, companionCount: companions.length, multiplier: c.multiplier,
       unitPoints: c.unit, basePoints: c.base, adjust: c.adjust, adjustReason, points: c.points,
       note, photos, status: 'active', objections: [], createdAt, updatedAt: createdAt,
@@ -63,11 +64,11 @@ function makePosts() {
   const now = new Date();
   return [
     {
-      id: 'p1', type: 'proposal', uid: 'u-big', name: '陳源', title: '「過夜照顧」由 50 點調整為 60 點',
+      id: 'p1', type: 'proposal', uid: 'u-big', name: '陳源', title: '「過夜照顧」每小時由 10 點調整為 12 點',
       body: '媽媽最近晚上常睡不好，過夜其實很累，建議調高。',
       createdAt: addDays(now, -3), deadline: todayStr(addDays(now, 4)),
       votes: { 'u-big': 'yes', 'u-mid': 'yes' }, status: 'open',
-      proposal: { kind: 'change', itemId: 'i2', itemName: '過夜照顧', newValue: 60 },
+      proposal: { kind: 'change', itemId: 'i2', itemName: '過夜照顧', newValue: 12 },
     },
     {
       id: 'p2', type: 'discussion', uid: 'u-mid', name: '陳淵', title: '下個月媽媽回診，誰方便陪？',
@@ -83,7 +84,7 @@ export function createDemoStore() {
     user: null,
     members: DEMO_USERS.map(u => ({ ...u, family: [...(FAMILY[u.uid] || [])] })),
     allowlist: DEMO_USERS.map(u => ({ email: u.email, name: u.name, role: u.role, color: u.color, order: u.order })),
-    settings: { fund: 3000000, objectionDays: 7, backfillDays: 7, startDate: '2026-11-01', motherName: '媽媽', version: 1 },
+    settings: { fund: 3000000, objectionDays: 7, backfillDays: 7, startDate: '2026-09-15', managerMonthly: 100, motherName: '媽媽', version: 1 },
     items: ITEMS.map(i => ({ ...i })),
     itemVersions: [{ id: 'v1', version: 1, items: ITEMS.map(i => ({ ...i })), by: '陳淵', at: new Date('2026-11-01'), note: '初版（三人同意）' }],
     records: makeRecords(),

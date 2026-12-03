@@ -142,7 +142,7 @@ export function createFirebaseStore(config) {
       const version = (liveSettings.version || 0) + 1;
       items.forEach((it, i) => {
         const id = it.id || doc(col('items')).id;
-        batch.set(doc(db, 'items', id), { name: it.name, phrase: it.phrase, kind: it.kind === 'time' ? 'time' : 'fixed', points: Number(it.points), multiply: !!it.multiply, rule: it.rule || '', active: it.active !== false, order: i + 1, updatedAt: now() });
+        batch.set(doc(db, 'items', id), { name: it.name, phrase: it.phrase, kind: it.kind === 'time' ? 'time' : 'fixed', points: Number(it.points), bonus: Number(it.bonus) || 0, bonusType: it.bonusType || 'none', multiply: !!it.multiply, rule: it.rule || '', active: it.active !== false, order: i + 1, updatedAt: now() });
         it.id = id;
       });
       batch.set(doc(col('itemVersions')), { version, items: items.map(it => ({ ...it, points: Number(it.points) })), by: user.name, at: now(), note: note || '' });

@@ -41,7 +41,7 @@ export function periodRange(period, ref) {
   return { from: '0000-01-01', to: '9999-12-31', label: '全部累計' };
 }
 
-export function totals(records, members, settings, range) {
+export function totals(records, members, settings, range, managerUid = null) {
   const t = {}, c = {};
   members.forEach(m => { t[m.uid] = 0; c[m.uid] = 0; });
   for (const r of records) {
@@ -52,7 +52,13 @@ export function totals(records, members, settings, range) {
     t[r.uid] += Number(r.points) || 0;
     c[r.uid] += 1;
   }
-  return { points: t, counts: c, sum: Object.values(t).reduce((a, b) => a + b, 0) };
+  let guarantee = 0;
+  if (managerUid) {
+    guarantee = guaranteePoints(settings, range.from === '0000-01-01' ? { from: settings.startDate || range.from, to: range.to } : range);
+    if (!(managerUid in t)) { t[managerUid] = 0; c[managerUid] = 0; }
+    t[managerUid] = Math.round((t[managerUid] + guarantee) * 10) / 10;
+  }
+  return { points: t, counts: c, guarantee, sum: Math.round(Object.values(t).reduce((a, b) => a + b, 0) * 10) / 10 };
 }
 
 // 依比例分配基金；最後一人拿餘數，避免四捨五入差額
@@ -95,13 +101,14 @@ function fmt(d) { const x = toDate(d); return x && !isNaN(x) ? x.toISOString().s
 // ---------------- 計點（v2：時間制＋同行家人＋特殊項目＋加減點）----------------
 // 點數表項目：kind 'time' → points 為每小時點數，乘時數；kind 'fixed' → points 為固定點數。
 // multiply：是否乘以（1＋同行家人數）。一般陪伴預設乘，特殊項目預設不乘。
+// 協議附件一（第一版）：全部依時間計點；過夜、陪床另有加點。加點與時間點數一樣乘以（1＋同行家人數）。
+// bonusType：'none' 無加點、'once' 每筆一次（過夜每晚）、'per8h' 每滿 8 小時一次（住院陪床）
 export const DEFAULT_ITEMS = [
-  { name: '一般陪伴', phrase: '陪媽媽', kind: 'time', points: 10, multiply: true, rule: '每小時 10 點，以半小時為單位；請寫明做什麼', active: true },
-  { name: '過夜照顧', phrase: '陪媽媽過夜', kind: 'fixed', points: 50, multiply: false, rule: '以一晚計', active: true },
-  { name: '陪同住院', phrase: '陪媽媽住院', kind: 'fixed', points: 50, multiply: false, rule: '以一天或一晚計', active: true },
-  { name: '緊急處理', phrase: '緊急處理媽媽狀況', kind: 'fixed', points: 30, multiply: false, rule: '如半夜送急診、需立即到場', active: true },
-  { name: '處理事務', phrase: '幫媽媽辦事', kind: 'fixed', points: 20, multiply: false, rule: '如銀行、證件、申請補助', active: true },
+  { name: '陪伴照顧', phrase: '陪媽媽', kind: 'time', points: 10, multiply: true, bonus: 0, bonusType: 'none', rule: '每人每小時 10 點，以半小時為單位；請寫明做什麼', active: true },
+  { name: '過夜照顧', phrase: '陪媽媽過夜', kind: 'time', points: 10, multiply: true, bonus: 50, bonusType: 'once', rule: '時間點數外，每晚每人另加 50 點', active: true },
+  { name: '住院陪床', phrase: '陪媽媽住院', kind: 'time', points: 10, multiply: true, bonus: 50, bonusType: 'per8h', rule: '時間點數外，每滿 8 小時每人另加 50 點', active: true },
 ];
+export const MANAGER_MONTHLY_DEFAULT = 100;
 
 export function itemKind(it) { return it && it.kind === 'fixed' ? 'fixed' : (it && it.kind === 'time' ? 'time' : 'fixed'); }
 
@@ -116,22 +123,55 @@ export function minutesBetween(start, end) {
 // 以半小時為單位，不足半小時不計
 export function billableHours(minutes) { return Math.floor((minutes || 0) / 30) / 2; }
 
+export function bonusCount(item, minutes) {
+  const t = item?.bonusType || 'none';
+  if (!(Number(item?.bonus) > 0)) return 0;
+  if (t === 'once') return 1;
+  if (t === 'per8h') return Math.floor((minutes || 0) / 480);
+  return 0;
+}
+
 export function calcPoints(item, { minutes = 0, companions = 0, adjust = 0 } = {}) {
   const kind = itemKind(item);
   const hours = kind === 'time' ? billableHours(minutes) : 0;
   const unit = Number(item?.points) || 0;
-  const raw = kind === 'time' ? unit * hours : unit;
+  const bonusEach = Number(item?.bonus) || 0;
+  const bonusN = bonusCount(item, minutes);
+  const bonus = bonusEach * bonusN;
+  const raw = (kind === 'time' ? unit * hours : unit) + bonus;
   const multiplier = item?.multiply ? 1 + Math.max(0, Number(companions) || 0) : 1;
   const base = Math.round(raw * multiplier);
   const final = Math.max(0, base + (Number(adjust) || 0));
-  return { kind, hours, unit, multiplier, base, adjust: Number(adjust) || 0, points: final };
+  return { kind, hours, unit, bonus, bonusN, bonusEach, multiplier, base, adjust: Number(adjust) || 0, points: final };
 }
 
 export function formulaText(c) {
-  const parts = [];
-  if (c.kind === 'time') parts.push(`${c.hours} 小時 × ${c.unit}`); else parts.push(`固定 ${c.unit}`);
-  if (c.multiplier > 1) parts.push(`× ${c.multiplier} 人`);
-  let s = parts.join(' ') + ` = ${c.base}`;
+  let core = c.kind === 'time' ? `${c.hours} 小時 × ${c.unit}` : `固定 ${c.unit}`;
+  if (c.bonus) core = `（${core} ＋ 加點 ${c.bonus}${c.bonusN > 1 ? `（${c.bonusN} × ${c.bonusEach}）` : ''}）`;
+  let s = core + (c.multiplier > 1 ? ` × ${c.multiplier} 人` : '') + ` = ${c.base}`;
   if (c.adjust) s += ` ${c.adjust > 0 ? '+' : '−'} ${Math.abs(c.adjust)}（調整）= ${c.points}`;
   return s + ' 點';
+}
+
+// ---------------- 管理者保障點數 ----------------
+// 自 startDate 所在月起至截止日（endDate，空白＝今天）止，每月 monthly 點；首末月按該月日數比例。
+export function guaranteePoints(settings, range, today = todayStr()) {
+  const monthly = settings.managerMonthly == null ? MANAGER_MONTHLY_DEFAULT : Number(settings.managerMonthly) || 0;
+  if (!monthly || !settings.startDate) return 0;
+  const end = [settings.endDate || today, today, range.to].sort()[0];
+  const start = [settings.startDate, range.from].sort().at(-1);
+  if (start > end) return 0;
+  let total = 0;
+  let d = parseDate(start);
+  const last = parseDate(end);
+  while (d <= last) {
+    const y = d.getFullYear(), m = d.getMonth();
+    const dim = new Date(y, m + 1, 0).getDate();
+    const monthEnd = new Date(y, m, dim);
+    const segEnd = monthEnd < last ? monthEnd : last;
+    const days = segEnd.getDate() - d.getDate() + 1;
+    total += monthly * days / dim;
+    d = new Date(y, m + 1, 1);
+  }
+  return Math.round(total * 10) / 10;
 }

@@ -1,7 +1,7 @@
 import { firebaseConfig } from './firebase-config.js';
 import { createDemoStore } from './store-demo.js';
 import { WEEK, todayStr, parseDate, addDays, fmtDate, fmtDateTime, toDate, money, esc, nowTime, compressImage, textOn, COLOR_CHOICES, pad } from './util.js';
-import { recordState, countable, periodRange, totals, split, backfillOk, monthGrid, toCSV, activeObjections, withinWindow, DEFAULT_ITEMS, itemKind, minutesBetween, calcPoints, formulaText } from './logic.js';
+import { recordState, countable, periodRange, totals, split, backfillOk, monthGrid, toCSV, activeObjections, withinWindow, DEFAULT_ITEMS, itemKind, minutesBetween, calcPoints, formulaText, MANAGER_MONTHLY_DEFAULT } from './logic.js';
 
 // ---------------- 狀態 ----------------
 const params = new URLSearchParams(location.search);
@@ -29,6 +29,12 @@ const colorOf = uid => member(uid).color || '#5B6460';
 const isAdmin = () => st.user && st.user.role === 'admin';
 const sortedMembers = () => [...st.members].sort((a, b) => (a.order || 9) - (b.order || 9));
 const activeItems = () => st.items.filter(i => i.active !== false);
+// 管理者（保障點數對象）：名單中角色為管理者者
+function managerUid() {
+  const adminEmails = st.allowlist.filter(a => a.role === 'admin').map(a => (a.email || '').toLowerCase());
+  const m = st.members.find(x => adminEmails.includes((x.email || '').toLowerCase()) || x.role === 'admin');
+  return m ? m.uid : null;
+}
 
 // ---------------- 啟動 ----------------
 async function boot() {
@@ -49,7 +55,7 @@ function attachData() {
   store.subscribeItemVersions(v => { st.itemVersions = v; render(); });
   store.subscribeRecords(v => { st.records = v; render(); });
   store.subscribePosts(v => { st.posts = v; render(); });
-  if (isAdmin() || store.mode === 'demo') store.subscribeAllowlist(v => { st.allowlist = v; render(); });
+  store.subscribeAllowlist(v => { st.allowlist = v; render(); });
 }
 
 // ---------------- 畫面 ----------------
@@ -205,11 +211,13 @@ function logPanel() {
   const { year, month } = st.cal;
   const range = periodRange('month', { year, month });
   const list = st.records.filter(r => r.uid === who && r.date >= range.from && r.date <= range.to).sort((a, b) => (b.date + b.time).localeCompare(a.date + a.time));
-  const t = totals(list, st.members, st.settings, range);
+  const mgr = managerUid();
+  const t = totals(list, st.members, st.settings, range, who === mgr ? mgr : null);
   return `<section class="card">
     <div class="row"><h2>工作日誌</h2><span class="muted" style="margin-left:auto">${range.label}</span></div>
     <div class="log-tabs">${sortedMembers().map(m => `<button class="${m.uid === who ? 'on' : ''}" data-action="log-who" data-uid="${m.uid}" style="${m.uid === who ? `background:${m.color};border-color:${m.color};color:${textOn(m.color)}` : ''}">${esc(m.name)}</button>`).join('')}</div>
     <div class="stat-mini"><div><span class="muted">本月點數</span><br><b>${t.points[who] || 0}</b></div><div><span class="muted">本月次數</span><br><b>${t.counts[who] || 0}</b></div></div>
+    ${who === mgr && t.guarantee ? `<div class="preview" style="font-size:14px">管理者保障點數 <b>+${t.guarantee}</b>（每月 ${st.settings.managerMonthly ?? MANAGER_MONTHLY_DEFAULT} 點，已含在本月點數）</div>` : ''}
     <div class="log-list">${list.length ? list.map(r => logRow(r)).join('') : '<span class="muted">這個月還沒有紀錄。</span>'}</div>
   </section>`;
 }
@@ -218,7 +226,8 @@ function logPanel() {
 function statsPanel() {
   const ref = { year: st.cal.year, month: st.cal.month };
   const range = periodRange(st.statPeriod, ref);
-  const t = totals(st.records, st.members, st.settings, range);
+  const mgr = managerUid();
+  const t = totals(st.records, st.members, st.settings, range, mgr);
   const order = sortedMembers().map(m => m.uid);
   const share = split(Number(st.settings.fund) || 0, t.points, order);
   let acc = 0; const segs = order.map(uid => { const p = t.sum ? (t.points[uid] / t.sum) * 360 : 0; const s = `${colorOf(uid)} ${acc}deg ${acc + p}deg`; acc += p; return s; });
@@ -232,6 +241,7 @@ function statsPanel() {
     ${order.map(uid => { const m = member(uid); const pct = t.sum ? Math.round(t.points[uid] / t.sum * 1000) / 10 : 0; return `<div class="person-row">
       <div class="top"><span class="dot" style="background:${m.color}"></span><b>${esc(m.name)}</b><span class="muted">${t.points[uid] || 0} 點 · ${t.counts[uid] || 0} 次 · ${pct}%</span><span class="amt">${money(share[uid])}</span></div>
       <div class="bar"><div style="width:${pct}%;background:${m.color}"></div></div></div>`; }).join('')}
+    ${mgr && t.guarantee ? `<p class="muted" style="margin:0">${esc(member(mgr).name)}的點數含管理者保障點數 ${t.guarantee} 點。</p>` : ''}
     <p class="muted" style="margin:0">金額為以基金 ${money(st.settings.fund || 0)} 依此期間比例的試算，最終以累計比例為準。</p>
     <button class="btn small" data-action="export">匯出全部紀錄（CSV）</button>
   </section>`;
@@ -295,9 +305,9 @@ function adminView() {
     <p class="muted" style="margin:0">依協議，調整點數應先在討論區提案投票；通過後在此修改，或由結案時自動套用。修改只影響之後的紀錄。</p>
     <form data-action="save-items" class="card" style="padding:0;border:none;gap:8px">
       ${st.items.length ? '' : '<div class="preview">尚未建立點數表。下方是建議的預設項目，可直接修改後按「儲存」建立第 1 版。</div>'}
-      <div class="item-row head"><span>項目</span><span>日曆顯示文字</span><span>計算方式</span><span>點數</span><span>乘同行家人</span><span>說明</span><span>啟用</span></div>
+      <div class="item-row head"><span>項目</span><span>日曆顯示文字</span><span>計算方式</span><span>點數</span><span>加點</span><span>加點方式</span><span>乘同行家人</span><span>說明</span><span>啟用</span></div>
       <div id="item-rows">${(st.items.length ? st.items : DEFAULT_ITEMS).map(itemRow).join('')}</div>
-      <div class="row"><button type="button" class="btn small" data-action="add-item-row">＋ 新增一列</button>${st.items.length && !st.items.some(i => i.kind === 'time') ? '<button type="button" class="btn small" data-action="load-defaults">改用新制預設項目（舊項目改為停用）</button>' : ''}</div>
+      <div class="row"><button type="button" class="btn small" data-action="add-item-row">＋ 新增一列</button>${st.items.length && !st.items.some(i => i.active !== false && i.bonusType === 'per8h') ? '<button type="button" class="btn small" data-action="load-defaults">改用協議第一版點數表（舊項目改為停用）</button>' : ''}</div>
       <div class="field"><label>修改說明（會記在版本紀錄）</label><input name="note" placeholder="例：依 11/3 投票通過，過夜照顧改為 60 點" value="${st.items.length ? '' : '初版（依三人協議）'}" required></div>
       <div><button class="btn primary">儲存為第 ${(s.version || 0) + 1} 版</button></div>
     </form>
@@ -323,7 +333,9 @@ function adminView() {
       <div class="field"><label>基金總額（元）</label><input name="fund" type="number" min="0" step="10000" value="${s.fund || 0}"></div>
       <div class="field"><label>異議期（天）</label><input name="objectionDays" type="number" min="1" max="60" value="${s.objectionDays || 7}"></div>
       <div class="field"><label>補登期限（天）</label><input name="backfillDays" type="number" min="0" max="60" value="${s.backfillDays || 7}"></div>
-      <div class="field"><label>計算起始日</label><input name="startDate" type="date" value="${s.startDate || ''}"></div>
+      <div class="field"><label>計算起始日（協議生效日）</label><input name="startDate" type="date" value="${s.startDate || ''}"></div>
+      <div class="field"><label>計算截止日（空白＝至今）</label><input name="endDate" type="date" value="${s.endDate || ''}"></div>
+      <div class="field"><label>管理者每月保障點數</label><input name="managerMonthly" type="number" min="0" value="${s.managerMonthly ?? MANAGER_MONTHLY_DEFAULT}"></div>
       <div class="field"><label>稱呼</label><input name="motherName" value="${esc(s.motherName || '媽媽')}" style="width:100px"></div>
       <button class="btn primary">儲存設定</button>
     </form>
@@ -335,7 +347,9 @@ function itemRow(it = {}) {
     <input name="name" value="${esc(it.name || '')}" placeholder="項目名稱" required aria-label="項目">
     <input name="phrase" value="${esc(it.phrase || '')}" placeholder="陪媽媽…" required aria-label="顯示文字">
     <select name="kind" aria-label="計算方式" style="min-height:40px;border:1px solid #D5D8D1;border-radius:8px;padding:0 6px"><option value="time" ${kind === 'time' ? 'selected' : ''}>每小時</option><option value="fixed" ${kind === 'fixed' ? 'selected' : ''}>固定</option></select>
-    <input name="points" type="number" min="0" value="${it.points ?? 10}" required aria-label="點數">
+ <input name="points" type="number" min="0" value="${it.points ?? 10}" required aria-label="點數">
+    <input name="bonus" type="number" min="0" value="${it.bonus ?? 0}" aria-label="加點">
+    <select name="bonusType" aria-label="加點方式" style="min-height:40px;border:1px solid #D5D8D1;border-radius:8px;padding:0 6px"><option value="none" ${!it.bonusType || it.bonusType === 'none' ? 'selected' : ''}>無</option><option value="once" ${it.bonusType === 'once' ? 'selected' : ''}>每次</option><option value="per8h" ${it.bonusType === 'per8h' ? 'selected' : ''}>每滿8小時</option></select>
     <input name="multiply" type="checkbox" ${it.multiply ? 'checked' : ''} aria-label="乘同行家人" style="width:22px;height:22px;justify-self:center">
     <input name="rule" value="${esc(it.rule || '')}" placeholder="說明" aria-label="說明">
     <input name="active" type="checkbox" ${it.active === false ? '' : 'checked'} aria-label="啟用" style="width:22px;height:22px;justify-self:center">
@@ -386,7 +400,7 @@ function detailModal(id) {
 }
 function recordFormula(r) {
   if (r.basePoints == null) return `${r.points} 點（舊制）`;
-  return formulaText({ kind: r.kind, hours: r.hours, unit: r.unitPoints, multiplier: r.multiplier || 1, base: r.basePoints, adjust: r.adjust || 0, points: r.points });
+  return formulaText({ kind: r.kind, hours: r.hours, unit: r.unitPoints, bonus: r.bonusPoints || 0, bonusN: r.bonusN || 0, bonusEach: r.bonusEach || 0, multiplier: r.multiplier || 1, base: r.basePoints, adjust: r.adjust || 0, points: r.points });
 }
 const photoCache = {};
 const BLANK = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' width='240' height='240'><rect width='240' height='240' fill='#DDE2DA'/></svg>`);
@@ -424,7 +438,7 @@ function formModal(id) {
     <div class="top"><h2>${r ? '修改紀錄' : '新增紀錄'}</h2><button class="btn icon" data-action="close" aria-label="關閉">✕</button></div>
     <form id="rec-form" data-action="save-record" data-id="${id || ''}" style="display:flex;flex-direction:column;gap:14px">
       <div class="field"><label>做了什麼？</label>
-        <div class="item-pick">${items.map(it => `<button type="button" class="${it.id === sel ? 'on' : ''}" data-pick="${it.id}"><b>${esc(it.name)}</b><span>${it.kind === 'time' ? `每小時 ${it.points} 點` : `${it.points} 點`}</span></button>`).join('')}</div>
+        <div class="item-pick">${items.map(it => `<button type="button" class="${it.id === sel ? 'on' : ''}" data-pick="${it.id}"><b>${esc(it.name)}</b><span>${it.kind === 'time' ? `每小時 ${it.points} 點` : `${it.points} 點`}${it.bonus > 0 && it.bonusType !== 'none' ? `＋${it.bonusType === 'per8h' ? '每8小時' : ''}${it.bonus}` : ''}</span></button>`).join('')}</div>
         <input type="hidden" name="itemId" value="${sel}">
         <span class="muted" id="f-rule"></span>
       </div>
@@ -461,6 +475,8 @@ function formModal(id) {
     </form>
   </div>`;
 }
+// 一般陪伴要寫內容；有加點的項目（過夜、陪床）不用
+function needsDesc(it) { return itemKind(it) === 'time' && !(Number(it.bonus) > 0 && it.bonusType && it.bonusType !== 'none'); }
 function me() { return st.members.find(m => m.uid === st.user.uid) || st.user; }
 
 function initForm(root, id) {
@@ -480,10 +496,10 @@ function initForm(root, id) {
   const paint = () => {
     const { it, kind, minutes, desc, c } = compute();
     root.querySelector('#f-rule').textContent = it.rule || '';
-    root.querySelector('#f-desc-wrap').classList.toggle('hidden', kind !== 'time');
+    root.querySelector('#f-desc-wrap').classList.toggle('hidden', !needsDesc(it));
     root.querySelector('#f-comp-wrap').classList.toggle('hidden', !it.multiply);
     form.endTime.required = kind === 'time';
-    const phrase = (it.phrase || '') + (kind === 'time' ? desc : '');
+    const phrase = (it.phrase || '') + (needsDesc(it) ? desc : '');
     const comp = it.multiply && chosen.size ? `（+${chosen.size}）` : '';
     const dur = kind === 'time' ? `${Math.floor(minutes / 60)} 小時 ${minutes % 60} 分，計 ${c.hours} 小時` : '';
     root.querySelector('#f-preview').innerHTML = `<span class="muted">日曆上會顯示</span><br><b style="color:${colorOf(st.user.uid)}">${esc(form.time.value)} ${esc(st.user.name)}${esc(phrase)}${comp}${c.adjust ? ' ✎' : ''}</b><br><span class="muted">${esc(dur)}${dur ? ' · ' : ''}${esc(formulaText(c))}</span>`;
@@ -522,7 +538,7 @@ function initForm(root, id) {
     const btn = root.querySelector('#f-submit'); const hint = root.querySelector('#f-hint');
     const { it, kind, minutes, desc, c } = compute();
     if (!it.id) { hint.textContent = '請選擇項目'; return; }
-    if (kind === 'time' && !desc) { hint.textContent = '請寫陪媽媽做什麼'; form.desc.focus(); return; }
+    if (needsDesc(it) && !desc) { hint.textContent = '請寫陪媽媽做什麼'; form.desc.focus(); return; }
     if (kind === 'time' && c.hours <= 0) { hint.textContent = '時間至少要半小時'; return; }
     if (c.adjust && !form.adjustReason.value.trim()) { hint.textContent = '有加減點時，請填寫原因'; form.adjustReason.focus(); return; }
     if (!backfillOk(form.date.value, st.settings)) { hint.textContent = `只能登錄今天往前 ${st.settings.backfillDays} 天內的紀錄`; return; }
@@ -533,8 +549,9 @@ function initForm(root, id) {
       const companions = it.multiply ? [...chosen] : [];
       const data = {
         date: form.date.value, time: form.time.value, endTime: kind === 'time' ? form.endTime.value : (form.endTime.value || ''),
-        minutes, hours: c.hours, itemId: it.id, itemName: it.name, kind, desc: kind === 'time' ? desc : '',
-        phrase: it.phrase + (kind === 'time' ? desc : ''), companions, companionCount: companions.length, multiplier: c.multiplier,
+        minutes, hours: c.hours, itemId: it.id, itemName: it.name, kind, desc: needsDesc(it) ? desc : '',
+        bonusPoints: c.bonus, bonusN: c.bonusN, bonusEach: c.bonusEach,
+        phrase: it.phrase + (needsDesc(it) ? desc : ''), companions, companionCount: companions.length, multiplier: c.multiplier,
         unitPoints: c.unit, basePoints: c.base, adjust: c.adjust, adjustReason: c.adjust ? form.adjustReason.value.trim() : '', points: c.points,
         note: form.note.value.trim(), photos: [...photos, ...uploaded],
       };
@@ -610,7 +627,7 @@ document.addEventListener('click', async e => {
       case 'respond': { const txt = prompt('回應異議：'); if (!txt) return; await store.patchObjection(t.dataset.id, Number(t.dataset.i), { response: txt }); closeModal(); break; }
       case 'withdraw': { if (!confirm('確定撤回這筆異議？')) return; await store.patchObjection(t.dataset.id, Number(t.dataset.i), { withdrawn: true }); toast('已撤回'); closeModal(); break; }
       case 'add-item-row': $app.querySelector('#item-rows').insertAdjacentHTML('beforeend', itemRow({})); break;
-      case 'load-defaults': $app.querySelector('#item-rows').innerHTML = [...DEFAULT_ITEMS, ...st.items.map(i => ({ ...i, active: false }))].map(itemRow).join(''); $app.querySelector('[name=note]').value = '改為時間制＋同行家人計點'; toast('已填入新制項目，確認後按儲存'); break;
+      case 'load-defaults': $app.querySelector('#item-rows').innerHTML = [...DEFAULT_ITEMS, ...st.items.map(i => ({ ...i, active: false }))].map(itemRow).join(''); $app.querySelector('[name=note]').value = '依協議附件一點數表（第一版）'; toast('已填入協議第一版點數表，確認後按儲存'); break;
       case 'photo': await showPhoto(t.dataset.pid, t.querySelector('img')?.src); break;
       case 'close-photo': document.getElementById('lightbox')?.remove(); break;
     }
@@ -629,10 +646,10 @@ document.addEventListener('submit', async e => {
     switch (f.dataset.action) {
       case 'comment': { const text = fd.get('text').trim(); if (!text) return; await store.addComment(f.dataset.id, text); f.reset(); break; }
       case 'save-profile': await store.updateProfile({ name: fd.get('name').trim(), color: fd.get('color'), family: [...new Set(String(fd.get('family') || '').split(/[\n,、]/).map(x => x.trim()).filter(Boolean))] }); toast('已儲存'); closeModal(); break;
-      case 'save-settings': await store.saveSettings({ fund: Number(fd.get('fund')), objectionDays: Number(fd.get('objectionDays')), backfillDays: Number(fd.get('backfillDays')), startDate: fd.get('startDate'), motherName: fd.get('motherName').trim() || '媽媽' }); toast('設定已儲存'); break;
+      case 'save-settings': await store.saveSettings({ fund: Number(fd.get('fund')), objectionDays: Number(fd.get('objectionDays')), backfillDays: Number(fd.get('backfillDays')), startDate: fd.get('startDate'), endDate: fd.get('endDate') || '', managerMonthly: Number(fd.get('managerMonthly')) || 0, motherName: fd.get('motherName').trim() || '媽媽' }); toast('設定已儲存'); break;
       case 'save-allow': await store.saveAllowlist(fd.get('email'), { name: fd.get('name').trim(), role: fd.get('role'), order: Number(fd.get('order')) || 9, color: COLOR_CHOICES[(Number(fd.get('order')) || 1) - 1] || '#2E6B5E' }); toast('名單已更新'); f.reset(); break;
       case 'save-items': {
-        const rows = [...f.querySelectorAll('[data-row]')].map(r => ({ id: r.querySelector('[name=id]').value || undefined, name: r.querySelector('[name=name]').value.trim(), phrase: r.querySelector('[name=phrase]').value.trim(), kind: r.querySelector('[name=kind]').value, points: Number(r.querySelector('[name=points]').value), multiply: r.querySelector('[name=multiply]').checked, rule: r.querySelector('[name=rule]').value.trim(), active: r.querySelector('[name=active]').checked }));
+        const rows = [...f.querySelectorAll('[data-row]')].map(r => ({ id: r.querySelector('[name=id]').value || undefined, name: r.querySelector('[name=name]').value.trim(), phrase: r.querySelector('[name=phrase]').value.trim(), kind: r.querySelector('[name=kind]').value, points: Number(r.querySelector('[name=points]').value), bonus: Number(r.querySelector('[name=bonus]').value) || 0, bonusType: r.querySelector('[name=bonusType]').value, multiply: r.querySelector('[name=multiply]').checked, rule: r.querySelector('[name=rule]').value.trim(), active: r.querySelector('[name=active]').checked }));
         if (!confirm(`確定儲存為第 ${(st.settings.version || 0) + 1} 版？只影響之後的紀錄。`)) return;
         await store.saveItems(rows, fd.get('note')); toast('點數表已更新'); break;
       }
