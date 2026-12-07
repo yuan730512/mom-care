@@ -307,7 +307,7 @@ function adminView() {
       ${st.items.length ? '' : '<div class="preview">尚未建立點數表。下方是建議的預設項目，可直接修改後按「儲存」建立第 1 版。</div>'}
       <div class="item-row head"><span>項目</span><span>日曆顯示文字</span><span>計算方式</span><span>點數</span><span>加點</span><span>加點方式</span><span>乘同行家人</span><span>說明</span><span>啟用</span></div>
       <div id="item-rows">${(st.items.length ? st.items : DEFAULT_ITEMS).map(itemRow).join('')}</div>
-      <div class="row"><button type="button" class="btn small" data-action="add-item-row">＋ 新增一列</button>${st.items.length && !st.items.some(i => i.active !== false && i.bonusType === 'per8h') ? '<button type="button" class="btn small" data-action="load-defaults">改用協議第一版點數表（舊項目改為停用）</button>' : ''}</div>
+      <div class="row"><button type="button" class="btn small" data-action="add-item-row">＋ 新增一列</button>${st.items.length && !DEFAULT_ITEMS.every(d => st.items.some(i => i.active !== false && i.name === d.name && Number(i.bonus || 0) === d.bonus && (i.bonusType || 'none') === d.bonusType)) ? '<button type="button" class="btn small" data-action="load-defaults">改用協議第一版點數表（舊項目改為停用）</button>' : ''}</div>
       <div class="field"><label>修改說明（會記在版本紀錄）</label><input name="note" placeholder="例：依 11/3 投票通過，過夜照顧改為 60 點" value="${st.items.length ? '' : '初版（依三人協議）'}" required></div>
       <div><button class="btn primary">儲存為第 ${(s.version || 0) + 1} 版</button></div>
     </form>
@@ -627,7 +627,7 @@ document.addEventListener('click', async e => {
       case 'respond': { const txt = prompt('回應異議：'); if (!txt) return; await store.patchObjection(t.dataset.id, Number(t.dataset.i), { response: txt }); closeModal(); break; }
       case 'withdraw': { if (!confirm('確定撤回這筆異議？')) return; await store.patchObjection(t.dataset.id, Number(t.dataset.i), { withdrawn: true }); toast('已撤回'); closeModal(); break; }
       case 'add-item-row': $app.querySelector('#item-rows').insertAdjacentHTML('beforeend', itemRow({})); break;
-      case 'load-defaults': $app.querySelector('#item-rows').innerHTML = [...DEFAULT_ITEMS, ...st.items.map(i => ({ ...i, active: false }))].map(itemRow).join(''); $app.querySelector('[name=note]').value = '依協議附件一點數表（第一版）'; toast('已填入協議第一版點數表，確認後按儲存'); break;
+      case 'load-defaults': $app.querySelector('#item-rows').innerHTML = [...DEFAULT_ITEMS.map(d => ({ ...d, id: (st.items.find(i => i.name === d.name) || {}).id })), ...st.items.filter(i => !DEFAULT_ITEMS.some(d => d.name === i.name)).map(i => ({ ...i, active: false }))].map(itemRow).join(''); $app.querySelector('[name=note]').value = '依協議附件一點數表（第一版）'; toast('已填入協議第一版點數表，確認後按儲存'); break;
       case 'photo': await showPhoto(t.dataset.pid, t.querySelector('img')?.src); break;
       case 'close-photo': document.getElementById('lightbox')?.remove(); break;
     }

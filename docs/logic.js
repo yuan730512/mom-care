@@ -107,6 +107,8 @@ export const DEFAULT_ITEMS = [
   { name: '陪伴照顧', phrase: '陪媽媽', kind: 'time', points: 10, multiply: true, bonus: 0, bonusType: 'none', rule: '每人每小時 10 點，以半小時為單位；請寫明做什麼', active: true },
   { name: '過夜照顧', phrase: '陪媽媽過夜', kind: 'time', points: 10, multiply: true, bonus: 50, bonusType: 'once', rule: '時間點數外，每晚每人另加 50 點', active: true },
   { name: '住院陪床', phrase: '陪媽媽住院', kind: 'time', points: 10, multiply: true, bonus: 50, bonusType: 'per8h', rule: '時間點數外，每滿 8 小時每人另加 50 點', active: true },
+  { name: '出遊・當日', phrase: '帶媽媽出遊', kind: 'time', points: 10, multiply: true, bonus: 30, bonusType: 'once', rule: '當日往返不過夜，時間點數外每次每人另加 30 點', active: true },
+  { name: '出遊・過夜', phrase: '帶媽媽出遊過夜', kind: 'time', points: 10, multiply: true, bonus: 50, bonusType: 'once', rule: '過夜出遊，每晚登錄一筆，時間點數外每晚每人另加 50 點', active: true },
 ];
 export const MANAGER_MONTHLY_DEFAULT = 100;
 
