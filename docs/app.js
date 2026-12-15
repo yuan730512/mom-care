@@ -307,7 +307,7 @@ function adminView() {
       ${st.items.length ? '' : '<div class="preview">尚未建立點數表。下方是建議的預設項目，可直接修改後按「儲存」建立第 1 版。</div>'}
       <div class="item-row head"><span>項目</span><span>日曆顯示文字</span><span>計算方式</span><span>點數</span><span>加點</span><span>加點方式</span><span>乘同行家人</span><span>說明</span><span>啟用</span></div>
       <div id="item-rows">${(st.items.length ? st.items : DEFAULT_ITEMS).map(itemRow).join('')}</div>
-      <div class="row"><button type="button" class="btn small" data-action="add-item-row">＋ 新增一列</button>${st.items.length && !DEFAULT_ITEMS.every(d => st.items.some(i => i.active !== false && i.name === d.name && Number(i.bonus || 0) === d.bonus && (i.bonusType || 'none') === d.bonusType)) ? '<button type="button" class="btn small" data-action="load-defaults">改用協議第一版點數表（舊項目改為停用）</button>' : ''}</div>
+      <div class="row"><button type="button" class="btn small" data-action="add-item-row">＋ 新增一列</button>${st.items.length && !DEFAULT_ITEMS.every(d => st.items.some(i => i.active !== false && i.name === d.name && Number(i.bonus || 0) === d.bonus && (i.bonusType || 'none') === d.bonusType && (i.rule || '') === d.rule)) ? '<button type="button" class="btn small" data-action="load-defaults">更新為協議點數表（含最新說明文字）</button>' : ''}</div>
       <div class="field"><label>修改說明（會記在版本紀錄）</label><input name="note" placeholder="例：依 11/3 投票通過，過夜照顧改為 60 點" value="${st.items.length ? '' : '初版（依三人協議）'}" required></div>
       <div><button class="btn primary">儲存為第 ${(s.version || 0) + 1} 版</button></div>
     </form>
@@ -346,8 +346,8 @@ function itemRow(it = {}) {
   return `<div class="item-row" data-row>
     <input name="name" value="${esc(it.name || '')}" placeholder="項目名稱" required aria-label="項目">
     <input name="phrase" value="${esc(it.phrase || '')}" placeholder="陪媽媽…" required aria-label="顯示文字">
-    <select name="kind" aria-label="計算方式" style="min-height:40px;border:1px solid #D5D8D1;border-radius:8px;padding:0 6px"><option value="time" ${kind === 'time' ? 'selected' : ''}>每小時</option><option value="fixed" ${kind === 'fixed' ? 'selected' : ''}>固定</option></select>
- <input name="points" type="number" min="0" value="${it.points ?? 10}" required aria-label="點數">
+    <select name="kind" aria-label="計算方式" style="min-height:40px;border:1px solid #D5D8D1;border-radius:8px;padding:0 6px"><option value="time" ${kind === 'time' ? 'selected' : ''}>每半小時</option><option value="fixed" ${kind === 'fixed' ? 'selected' : ''}>固定</option></select>
+ <input name="points" type="number" min="0" step="0.5" value="${kind === 'time' ? (it.points ?? 10) / 2 : (it.points ?? 10)}" required aria-label="點數">
     <input name="bonus" type="number" min="0" value="${it.bonus ?? 0}" aria-label="加點">
     <select name="bonusType" aria-label="加點方式" style="min-height:40px;border:1px solid #D5D8D1;border-radius:8px;padding:0 6px"><option value="none" ${!it.bonusType || it.bonusType === 'none' ? 'selected' : ''}>無</option><option value="once" ${it.bonusType === 'once' ? 'selected' : ''}>每次</option><option value="per8h" ${it.bonusType === 'per8h' ? 'selected' : ''}>每滿8小時</option></select>
     <input name="multiply" type="checkbox" ${it.multiply ? 'checked' : ''} aria-label="乘同行家人" style="width:22px;height:22px;justify-self:center">
@@ -438,7 +438,7 @@ function formModal(id) {
     <div class="top"><h2>${r ? '修改紀錄' : '新增紀錄'}</h2><button class="btn icon" data-action="close" aria-label="關閉">✕</button></div>
     <form id="rec-form" data-action="save-record" data-id="${id || ''}" style="display:flex;flex-direction:column;gap:14px">
       <div class="field"><label>做了什麼？</label>
-        <div class="item-pick">${items.map(it => `<button type="button" class="${it.id === sel ? 'on' : ''}" data-pick="${it.id}"><b>${esc(it.name)}</b><span>${it.kind === 'time' ? `每小時 ${it.points} 點` : `${it.points} 點`}${it.bonus > 0 && it.bonusType !== 'none' ? `＋${it.bonusType === 'per8h' ? '每8小時' : ''}${it.bonus}` : ''}</span></button>`).join('')}</div>
+        <div class="item-pick">${items.map(it => `<button type="button" class="${it.id === sel ? 'on' : ''}" data-pick="${it.id}"><b>${esc(it.name)}</b><span>${it.kind === 'time' ? `每半小時 ${it.points / 2} 點` : `${it.points} 點`}${it.bonus > 0 && it.bonusType !== 'none' ? `＋${it.bonusType === 'per8h' ? '每8小時' : ''}${it.bonus}` : ''}</span></button>`).join('')}</div>
         <input type="hidden" name="itemId" value="${sel}">
         <span class="muted" id="f-rule"></span>
       </div>
@@ -574,7 +574,7 @@ function postModal() {
       <input type="hidden" name="type" value="discussion">
       <div class="field"><label for="p-title">標題</label><input id="p-title" name="title" required></div>
       <div id="p-prop" class="hidden" style="display:flex;flex-direction:column;gap:12px">
-        <div class="field"><label for="p-item">要調整的項目</label><select id="p-item" name="itemId">${activeItems().map(i => `<option value="${i.id}">${esc(i.name)}（目前 ${i.kind === 'time' ? '每小時 ' : ''}${i.points} 點）</option>`).join('')}<option value="__new">新增項目…</option></select></div>
+        <div class="field"><label for="p-item">要調整的項目</label><select id="p-item" name="itemId">${activeItems().map(i => `<option value="${i.id}">${esc(i.name)}（目前 ${i.kind === 'time' ? `每半小時 ${i.points / 2}` : i.points} 點）</option>`).join('')}<option value="__new">新增項目…</option></select></div>
         <div class="field hidden" id="p-newname"><label for="p-name">新項目名稱 / 顯示文字</label><input id="p-name" name="newName" placeholder="短名，例：陪運動"><input name="newPhrase" placeholder="顯示文字，例：陪媽媽運動" style="margin-top:6px"></div>
         <div class="field"><label for="p-val">新點數</label><input id="p-val" name="newValue" type="number" min="0" value="10"></div>
         <div class="field"><label for="p-deadline">投票截止日</label><input id="p-deadline" name="deadline" type="date" value="${todayStr(addDays(new Date(), 7))}"></div>
@@ -649,7 +649,7 @@ document.addEventListener('submit', async e => {
       case 'save-settings': await store.saveSettings({ fund: Number(fd.get('fund')), objectionDays: Number(fd.get('objectionDays')), backfillDays: Number(fd.get('backfillDays')), startDate: fd.get('startDate'), endDate: fd.get('endDate') || '', managerMonthly: Number(fd.get('managerMonthly')) || 0, motherName: fd.get('motherName').trim() || '媽媽' }); toast('設定已儲存'); break;
       case 'save-allow': await store.saveAllowlist(fd.get('email'), { name: fd.get('name').trim(), role: fd.get('role'), order: Number(fd.get('order')) || 9, color: COLOR_CHOICES[(Number(fd.get('order')) || 1) - 1] || '#2E6B5E' }); toast('名單已更新'); f.reset(); break;
       case 'save-items': {
-        const rows = [...f.querySelectorAll('[data-row]')].map(r => ({ id: r.querySelector('[name=id]').value || undefined, name: r.querySelector('[name=name]').value.trim(), phrase: r.querySelector('[name=phrase]').value.trim(), kind: r.querySelector('[name=kind]').value, points: Number(r.querySelector('[name=points]').value), bonus: Number(r.querySelector('[name=bonus]').value) || 0, bonusType: r.querySelector('[name=bonusType]').value, multiply: r.querySelector('[name=multiply]').checked, rule: r.querySelector('[name=rule]').value.trim(), active: r.querySelector('[name=active]').checked }));
+        const rows = [...f.querySelectorAll('[data-row]')].map(r => ({ id: r.querySelector('[name=id]').value || undefined, name: r.querySelector('[name=name]').value.trim(), phrase: r.querySelector('[name=phrase]').value.trim(), kind: r.querySelector('[name=kind]').value, points: Number(r.querySelector('[name=points]').value) * (r.querySelector('[name=kind]').value === 'time' ? 2 : 1), bonus: Number(r.querySelector('[name=bonus]').value) || 0, bonusType: r.querySelector('[name=bonusType]').value, multiply: r.querySelector('[name=multiply]').checked, rule: r.querySelector('[name=rule]').value.trim(), active: r.querySelector('[name=active]').checked }));
         if (!confirm(`確定儲存為第 ${(st.settings.version || 0) + 1} 版？只影響之後的紀錄。`)) return;
         await store.saveItems(rows, fd.get('note')); toast('點數表已更新'); break;
       }

@@ -104,7 +104,7 @@ function fmt(d) { const x = toDate(d); return x && !isNaN(x) ? x.toISOString().s
 // 協議附件一（第一版）：全部依時間計點；過夜、陪床另有加點。加點與時間點數一樣乘以（1＋同行家人數）。
 // bonusType：'none' 無加點、'once' 每筆一次（過夜每晚）、'per8h' 每滿 8 小時一次（住院陪床）
 export const DEFAULT_ITEMS = [
-  { name: '陪伴照顧', phrase: '陪媽媽', kind: 'time', points: 10, multiply: true, bonus: 0, bonusType: 'none', rule: '每人每小時 10 點，以半小時為單位；請寫明做什麼', active: true },
+  { name: '陪伴照顧', phrase: '陪媽媽', kind: 'time', points: 10, multiply: true, bonus: 0, bonusType: 'none', rule: '每人每半小時 5 點，不足半小時不計；請寫明做什麼', active: true },
   { name: '過夜照顧', phrase: '陪媽媽過夜', kind: 'time', points: 10, multiply: true, bonus: 50, bonusType: 'once', rule: '時間點數外，每晚每人另加 50 點', active: true },
   { name: '住院陪床', phrase: '陪媽媽住院', kind: 'time', points: 10, multiply: true, bonus: 50, bonusType: 'per8h', rule: '時間點數外，每滿 8 小時每人另加 50 點', active: true },
   { name: '出遊・當日', phrase: '帶媽媽出遊', kind: 'time', points: 10, multiply: true, bonus: 30, bonusType: 'once', rule: '當日往返不過夜，時間點數外每次每人另加 30 點', active: true },
@@ -148,7 +148,7 @@ export function calcPoints(item, { minutes = 0, companions = 0, adjust = 0 } = {
 }
 
 export function formulaText(c) {
-  let core = c.kind === 'time' ? `${c.hours} 小時 × ${c.unit}` : `固定 ${c.unit}`;
+  let core = c.kind === 'time' ? `${Math.round(c.hours * 2)} 個半小時 × ${c.unit / 2}` : `固定 ${c.unit}`;
   if (c.bonus) core = `（${core} ＋ 加點 ${c.bonus}${c.bonusN > 1 ? `（${c.bonusN} × ${c.bonusEach}）` : ''}）`;
   let s = core + (c.multiplier > 1 ? ` × ${c.multiplier} 人` : '') + ` = ${c.base}`;
   if (c.adjust) s += ` ${c.adjust > 0 ? '+' : '−'} ${Math.abs(c.adjust)}（調整）= ${c.points}`;
