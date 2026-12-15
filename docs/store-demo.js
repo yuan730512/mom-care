@@ -108,6 +108,12 @@ export function createDemoStore() {
     async init(cb) { onUser = cb; setUser('u-mid'); },
     async login() { setUser('u-mid'); },
     async logout() { setUser(null); },
+    async loginWithPassword() { setUser('u-mid'); },
+    async registerWithPassword() { setUser('u-mid'); },
+    async resendVerification() {},
+    async refreshVerification() {},
+    async sendReset() {},
+    usesPassword: true,
     async switchUser(uid) { setUser(uid); },
 
     subscribeMembers: cb => sub('members', cb),

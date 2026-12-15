@@ -62,6 +62,7 @@ function attachData() {
 function render() {
   if (st.loading) { $app.innerHTML = `<div class="login"><div class="card"><div class="muted">載入中…</div></div></div>`; return; }
   if (!st.user) { $app.innerHTML = loginView(); return; }
+  if (st.user.notVerified) { $app.innerHTML = notVerifiedView(); return; }
   if (st.user.notAllowed) { $app.innerHTML = notAllowedView(); return; }
   $app.innerHTML = `
     <div class="shell">
@@ -90,21 +91,63 @@ function applyMobileVisibility() {
 window.addEventListener('resize', applyMobileVisibility);
 
 function loginView() {
-  return `<div class="login"><div class="card">
+  if (useDemo) return `<div class="login"><div class="card">
     <div class="logo"><svg width="40" height="40" viewBox="0 0 64 64" aria-hidden="true"><path d="M32 48s-14-9-14-19a7 7 0 0 1 14-3 7 7 0 0 1 14 3c0 10-14 19-14 19z" fill="#fff"/></svg></div>
-    <h1>陪伴媽媽</h1>
-    <p class="muted">三兄弟陪伴點數紀錄</p>
-    <button class="btn primary" data-action="login" style="width:100%">${useDemo ? '進入示範模式' : '使用 Google 帳號登入'}</button>
-    ${useDemo ? '<p class="muted">示範模式：資料不會儲存，重新整理即重置。</p>' : '<p class="muted">僅限名單內的家人登入。</p>'}
+    <h1>陪伴媽媽</h1><p class="muted">三兄弟陪伴點數紀錄</p>
+    <button class="btn primary" data-action="login" style="width:100%">進入示範模式</button>
+    <p class="muted">示範模式：資料不會儲存，重新整理即重置。</p></div></div>`;
+  const mode = st.authMode || 'login'; // login | register | reset
+  const title = { login: '用 Email 和密碼登入', register: '第一次使用：設定密碼', reset: '忘記密碼' }[mode];
+  return `<div class="login"><div class="card" style="align-items:stretch;text-align:left">
+    <div style="display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center">
+      <div class="logo"><svg width="40" height="40" viewBox="0 0 64 64" aria-hidden="true"><path d="M32 48s-14-9-14-19a7 7 0 0 1 14-3 7 7 0 0 1 14 3c0 10-14 19-14 19z" fill="#fff"/></svg></div>
+      <h1>陪伴媽媽</h1><p class="muted" style="margin:0">三兄弟陪伴點數紀錄</p>
+    </div>
+    <button class="btn primary" data-action="login" style="width:100%">使用 Google 帳號登入</button>
+    <div class="muted" style="text-align:center">或</div>
+    <form data-action="pw-${mode}" style="display:flex;flex-direction:column;gap:10px">
+      <b>${title}</b>
+      <div class="field"><label for="lg-email">Email</label><input id="lg-email" name="email" type="email" autocomplete="email" required value="${esc(st.authEmail || '')}"></div>
+      ${mode !== 'reset' ? `<div class="field"><label for="lg-pw">密碼${mode === 'register' ? '（至少 8 個字）' : ''}</label><input id="lg-pw" name="password" type="password" autocomplete="${mode === 'register' ? 'new-password' : 'current-password'}" minlength="${mode === 'register' ? 8 : 1}" required></div>` : ''}
+      ${mode === 'register' ? `<div class="field"><label for="lg-pw2">再輸入一次密碼</label><input id="lg-pw2" name="password2" type="password" autocomplete="new-password" required></div>` : ''}
+      <button class="btn primary">${{ login: '登入', register: '建立帳號並寄驗證信', reset: '寄送重設密碼信' }[mode]}</button>
+      ${st.authMsg ? `<div class="preview" role="status">${esc(st.authMsg)}</div>` : ''}
+    </form>
+    <div class="row" style="justify-content:space-between;font-size:14px">
+      ${mode !== 'login' ? '<a href="#" data-action="auth-mode" data-m="login">用密碼登入</a>' : '<a href="#" data-action="auth-mode" data-m="register">第一次使用？設定密碼</a>'}
+      ${mode !== 'reset' ? '<a href="#" data-action="auth-mode" data-m="reset">忘記密碼</a>' : ''}
+    </div>
+    <p class="muted" style="margin:0">僅限名單內的家人登入。密碼由 Google 的 Firebase 加密保存，管理者看不到。</p>
+  </div></div>`;
+}
+function notVerifiedView() {
+  return `<div class="login"><div class="card">
+    <h2>請先驗證 Email</h2>
+    <p class="muted">驗證信已寄到 ${esc(st.user.email)}，請點信中的連結，再回到這裡按「我已完成驗證」。沒收到請看垃圾信件匣。</p>
+    <button class="btn primary" data-action="verify-check" style="width:100%">我已完成驗證</button>
+    <div class="row"><button class="btn small" data-action="verify-resend">重寄驗證信</button><button class="btn small" data-action="logout" style="margin-left:auto">登出</button></div>
+    ${st.authMsg ? `<div class="preview" role="status">${esc(st.authMsg)}</div>` : ''}
   </div></div>`;
 }
 function notAllowedView() {
   return `<div class="login"><div class="card">
     <h2>這個帳號不在名單內</h2>
-    <p class="muted">目前登入：${esc(st.user.email)}<br>請管理者把這個 Gmail 加入名單後再試。</p>
+    <p class="muted">目前登入：${esc(st.user.email)}<br>請管理者把這個 Email 加入家人名單後再試。</p>
     <button class="btn" data-action="logout">登出</button>
   </div></div>`;
 }
+const AUTH_ERR = {
+  'auth/invalid-credential': 'Email 或密碼不正確。第一次使用請先按「設定密碼」。',
+  'auth/wrong-password': 'Email 或密碼不正確。',
+  'auth/user-not-found': '找不到這個帳號，第一次使用請先按「設定密碼」。',
+  'auth/email-already-in-use': '這個 Email 已經設定過密碼，請直接登入；忘記密碼可按「忘記密碼」。',
+  'auth/weak-password': '密碼太短，請至少 8 個字。',
+  'auth/invalid-email': 'Email 格式不正確。',
+  'auth/too-many-requests': '嘗試次數太多，請稍後再試。',
+  'auth/account-exists-with-different-credential': '這個 Email 已用密碼註冊，請改用下方 Email 和密碼登入。',
+  'auth/network-request-failed': '網路連線失敗，請稍後再試。',
+};
+function authErr(e) { return AUTH_ERR[e && e.code] || ('發生錯誤：' + (e && (e.code || e.message) || e)); }
 
 function topbar() {
   const u = st.user;
@@ -592,6 +635,7 @@ function profileModal() {
       <div class="field"><label>我的顏色</label><div class="row">${COLOR_CHOICES.map(c => `<label style="cursor:pointer"><input type="radio" name="color" value="${c}" ${c === u.color ? 'checked' : ''} class="sr-only"><span class="dot" style="width:36px;height:36px;background:${c};outline:${c === u.color ? '3px solid var(--ink)' : 'none'};outline-offset:2px"></span></label>`).join('')}</div></div>
       <div class="field"><label for="pf-fam">我的家人（同行時可選，一行一位）</label><textarea id="pf-fam" name="family" rows="4" placeholder="太太&#10;大女兒&#10;小女兒">${esc(fam.join('\n'))}</textarea><span class="muted">限配偶、子女、孫子女等家人，不含朋友。</span></div>
       <div class="muted">登入帳號：${esc(u.email)}</div>
+      ${store.usesPassword ? '<div><button type="button" class="btn small" data-action="send-reset">更改密碼（寄送設定新密碼的信）</button></div>' : ''}
       <div class="row"><button class="btn primary">儲存</button>${isAdmin() ? '<button type="button" class="btn" data-action="view" data-v="admin">管理頁</button>' : ''}<button type="button" class="btn" data-action="logout" style="margin-left:auto">登出</button></div>
     </form></div>`;
 }
@@ -603,8 +647,12 @@ document.addEventListener('click', async e => {
   if (t.tagName === 'FORM' || t.tagName === 'SELECT') return;
   try {
     switch (a) {
-      case 'login': await store.login(); break;
-      case 'logout': await store.logout(); closeModal(); break;
+      case 'login': st.authMsg = ''; try { await store.login(); } catch (err) { st.authMsg = authErr(err); render(); } break;
+      case 'auth-mode': e.preventDefault(); st.authEmail = ($app.querySelector('#lg-email') || {}).value || st.authEmail; st.authMode = t.dataset.m; st.authMsg = ''; render(); break;
+      case 'verify-check': await store.refreshVerification(); if (st.user && st.user.notVerified) { st.authMsg = '還沒驗證成功，請確認已點了信中的連結。'; render(); } break;
+      case 'verify-resend': try { await store.resendVerification(); st.authMsg = '已重寄驗證信。'; } catch (err) { st.authMsg = authErr(err); } render(); break;
+      case 'send-reset': await store.sendReset(st.user.email); toast('已寄出重設密碼信到 ' + st.user.email); break;
+      case 'logout': st.authMsg = ''; await store.logout(); closeModal(); break;
       case 'view': st.view = t.dataset.v; st.tab = t.dataset.v === 'cal' ? 'cal' : t.dataset.v; closeModal(); render(); break;
       case 'tab': st.tab = t.dataset.t; if (['cal', 'board', 'admin'].includes(st.tab)) st.view = st.tab; render(); break;
       case 'new': openModal('form'); break;
@@ -642,6 +690,22 @@ document.addEventListener('submit', async e => {
   const f = e.target.closest('form[data-action]'); if (!f) return;
   e.preventDefault();
   const fd = new FormData(f);
+  if (f.dataset.action.startsWith('pw-')) {
+    const email = String(fd.get('email') || '').trim(); st.authEmail = email; st.authMsg = '';
+    const btn = f.querySelector('button'); if (btn) btn.disabled = true;
+    try {
+      if (f.dataset.action === 'pw-login') await store.loginWithPassword(email, fd.get('password'));
+      if (f.dataset.action === 'pw-register') {
+        if (fd.get('password') !== fd.get('password2')) { st.authMsg = '兩次輸入的密碼不一樣。'; render(); return; }
+        if (String(fd.get('password')).length < 8) { st.authMsg = '密碼太短，請至少 8 個字。'; render(); return; }
+        await store.registerWithPassword(email, fd.get('password'));
+        st.authMsg = '驗證信已寄出，請到信箱點連結。';
+      }
+      if (f.dataset.action === 'pw-reset') { await store.sendReset(email); st.authMsg = '如果這個 Email 已設定過密碼，重設密碼信已寄出，請到信箱點連結設定新密碼。'; st.authMode = 'login'; }
+    } catch (err) { st.authMsg = authErr(err); }
+    if (!st.user || st.user.notVerified) render();
+    return;
+  }
   try {
     switch (f.dataset.action) {
       case 'comment': { const text = fd.get('text').trim(); if (!text) return; await store.addComment(f.dataset.id, text); f.reset(); break; }

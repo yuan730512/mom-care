@@ -4,10 +4,13 @@ service cloud.firestore {
 
     // ---------- 共用判斷 ----------
     function signedIn() { return request.auth != null; }
-    function email() { return request.auth.token.email; }
+    function email() { return request.auth.token.email.lower(); }
+    // Email 須已驗證（Google 帳號一律已驗證；Email＋密碼帳號要點過驗證信），
+    // 避免別人搶先用家人的信箱註冊
+    function verified() { return signedIn() && request.auth.token.email_verified == true; }
     // 白名單：allowlist/{email} 存在才算成員
     function isMember() {
-      return signedIn() && exists(/databases/$(database)/documents/allowlist/$(email()));
+      return verified() && exists(/databases/$(database)/documents/allowlist/$(email()));
     }
     function allowDoc() {
       return get(/databases/$(database)/documents/allowlist/$(email())).data;
@@ -27,7 +30,7 @@ service cloud.firestore {
 
     // ---------- 白名單 / 成員 ----------
     match /allowlist/{mail} {
-      allow read: if isMember() || (signedIn() && mail == email());
+      allow read: if isMember() || (verified() && mail == email());
       allow create, update: if isAdmin();
       allow delete: if false;
     }

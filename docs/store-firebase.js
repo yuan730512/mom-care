@@ -1,7 +1,8 @@
-// 正式模式：Firebase Auth（Google 登入）+ Firestore + Storage
+// 正式模式：Firebase Auth（Google 登入或 Email＋密碼登入）+ Firestore
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
 import {
   getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, signOut, onAuthStateChanged,
+  createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, sendEmailVerification,
 } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
 import {
   getFirestore, collection, doc, getDoc, getDocs, setDoc, addDoc, updateDoc, onSnapshot, query, orderBy, where,
@@ -27,7 +28,12 @@ export function createFirebaseStore(config) {
 
   async function resolveUser(fbUser) {
     if (!fbUser) { user = null; return null; }
-    const email = fbUser.email;
+    const email = (fbUser.email || '').toLowerCase();
+    // Email＋密碼註冊的帳號，須先點驗證信，避免別人搶先用家人的信箱註冊
+    if (!fbUser.emailVerified) {
+      user = { uid: fbUser.uid, email, name: email, notVerified: true };
+      return user;
+    }
     const allow = await getDoc(doc(db, 'allowlist', email)).catch(() => null);
     if (!allow || !allow.exists()) {
       user = { uid: fbUser.uid, email, name: fbUser.displayName || email, notAllowed: true };
@@ -67,6 +73,30 @@ export function createFirebaseStore(config) {
       }
     },
     async logout() { await signOut(auth); },
+
+    // ---- Email＋密碼 ----
+    // 密碼由 Firebase 加密保存，管理者與網站都看不到
+    async loginWithPassword(email, password) {
+      await signInWithEmailAndPassword(auth, email.trim().toLowerCase(), password);
+    },
+    async registerWithPassword(email, password) {
+      const cred = await createUserWithEmailAndPassword(auth, email.trim().toLowerCase(), password);
+      await sendEmailVerification(cred.user, { url: location.origin + location.pathname });
+    },
+    async resendVerification() {
+      if (auth.currentUser) await sendEmailVerification(auth.currentUser, { url: location.origin + location.pathname });
+    },
+    async refreshVerification() {
+      if (!auth.currentUser) return;
+      await auth.currentUser.reload();
+      await auth.currentUser.getIdToken(true);
+      await resolveUser(auth.currentUser); onUser(user);
+    },
+    async sendReset(email) {
+      await sendPasswordResetEmail(auth, email.trim().toLowerCase(), { url: location.origin + location.pathname });
+    },
+    // 已登入者：是否為密碼帳號（個人設定顯示「更改密碼」）
+    get usesPassword() { return !!auth.currentUser?.providerData?.some(p => p.providerId === 'password'); },
 
     subscribeMembers: cb => subscribe(query(col('members'), orderBy('order')), cb, d => ({ uid: d.id, ...d.data() })),
     subscribeAllowlist: cb => subscribe(col('allowlist'), cb, d => ({ email: d.id, ...d.data() })),
