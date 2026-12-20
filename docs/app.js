@@ -428,7 +428,7 @@ function detailModal(id) {
       ${r.companionCount ? `<div><b>同行家人：</b>${esc((r.companions || []).join('、'))}</div>` : ''}
       ${r.adjust ? `<div><b>調整原因：</b>${esc(r.adjustReason || '')}</div>` : ''}</div>
     ${(r.photos || []).length ? `<div class="photos">${r.photos.map(p => `<button type="button" class="ph" data-action="photo" data-pid="${esc(p.id || '')}" style="border:none;padding:0;cursor:zoom-in" aria-label="看照片"><img src="${photoCache[p.id]?.thumb || BLANK}" alt="照片"></button>`).join('')}</div>` : '<div class="muted">未附照片</div>'}
-    ${r.note ? `<div>${esc(r.note)}</div>` : ''}
+    ${r.note ? `<div class="note-text">${esc(r.note)}</div>` : ''}
     ${objs.map((o, i) => `<div class="objection"><div><b>${esc(o.name)}</b> 提出異議（${fmtDateTime(o.at)}）${o.withdrawn ? '<span class="tag gray">已撤回</span>' : ''}：${esc(o.text)}</div>
       ${o.response ? `<div>${esc(r.name)} 回應：${esc(o.response)}</div>` : ''}
       <div class="row">${mine && !o.response && !o.withdrawn ? `<button class="btn small" data-action="respond" data-id="${r.id}" data-i="${i}">回應</button>` : ''}
@@ -511,7 +511,7 @@ function formModal(id) {
         <div class="photos" id="f-photos"></div>
         <input type="file" id="f-file" accept="image/*" multiple class="sr-only">
       </div>
-      <div class="field"><label for="f-note">備註（選填）</label><textarea id="f-note" name="note" rows="2" placeholder="例：媽媽今天心情很好">${esc(r ? r.note : '')}</textarea></div>
+      <div class="field"><label for="f-note">備註（選填）</label><textarea id="f-note" name="note" rows="5" placeholder="例：媽媽今天心情很好。&#10;&#10;按 Enter 可以換行、分段。">${esc(r ? r.note : '')}</textarea></div>
       ${r ? `<div class="field"><label for="f-reason">修改原因（會留在歷史）</label><input id="f-reason" name="reason" required placeholder="例：時間填錯"></div>` : ''}
       <div class="muted" id="f-hint"></div>
       <button class="btn primary" style="width:100%;min-height:52px;font-size:17px" id="f-submit">${r ? '儲存修改' : '送出紀錄'}</button>
